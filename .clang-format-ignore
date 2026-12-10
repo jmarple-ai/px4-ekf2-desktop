@@ -1,0 +1,3 @@
+# Code kept as published by PX4 and third parties (ekf2/SHA256SUMS pins the PX4 files).
+ekf2/px4_ekf2/**
+**/*.inc

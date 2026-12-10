@@ -1,0 +1,20 @@
+# Style of this project's own C++ code. PX4 sources and third-party code are listed in .clang-format-ignore.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+PointerAlignment: Right
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+InsertBraces: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortLambdasOnASingleLine: All
+SpacesBeforeTrailingComments: 1
+NamespaceIndentation: None
+FixNamespaceComments: false
+SortIncludes: Never
+IncludeBlocks: Preserve
+AccessModifierOffset: -4

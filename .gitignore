@@ -1,0 +1,12 @@
+# CMake and IDE build trees
+/build*/
+/out/
+/release/
+/.vs/
+CMakeUserPresets.json
+*.user
+
+__pycache__/
+
+# Replay outputs written next to the sources
+*.csv
