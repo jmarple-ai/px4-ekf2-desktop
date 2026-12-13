@@ -1,6 +1,6 @@
 # PX4 EKF2 Desktop
 
-Run the PX4 v1.17.0 extended Kalman filter (EKF2) on a Windows or Linux PC. The estimator is the PX4 source with its standard 24 states, built as a C++17 library. The Python script `ulog2ekf2.py` converts a PX4 flight log (ULog) into a plain-text list of EKF2 inputs, and `ekf2-replay` feeds that list through the estimator and writes the results to CSV.
+Modify and compile PX4 EKF2 in a C++17 environment, and run it with sensor data extracted from real PX4 logs (ULog), without setting up PX4 SITL. The estimator is the PX4 v1.17.0 source with its standard 24 states, built for Windows and Linux. The Python script `ulog2ekf2.py` converts a PX4 flight log (ULog) into a plain-text list of EKF2 inputs, and `ekf2-replay` feeds that list through the estimator and writes the results to CSV.
 
 ## Quick start (Windows x86-64)
 
