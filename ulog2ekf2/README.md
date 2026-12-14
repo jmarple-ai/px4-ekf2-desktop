@@ -2,6 +2,8 @@
 
 Convert a PX4 v1.17.0 ULog into the [EKF2 input file](../replay/README.md#input-file) that `ekf2-replay` reads. The Python script reads the log with [pyulog](https://github.com/PX4/pyulog) and does the work of PX4's EKF2 module: it reads the logged topics, turns them into PX4 sample types and decides which samples are passed with each IMU frame. [Command parser](ulog2ekf2.py) · [Topic conversion](samples.py)
 
+This converter was written with [Claude Code](https://claude.com/claude-code).
+
 ## Command line
 
 Python 3.9 or later is required.
