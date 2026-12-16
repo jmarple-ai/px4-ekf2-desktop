@@ -4,124 +4,10 @@ import numpy as np
 from pyulog import ULog
 from pyulog.core import ULogException
 
-RELEASE_TAG = "v1.17.0"
-RELEASE_COMMIT = "d6f12ad1c4f70ad3230afd7d86e971421e02fef4"
+from px4_versions import TOPICS, select_preset, translated_parameters
+
 SDLOG_PROFILE_ESTIMATOR_REPLAY = 2
-
-TOPIC_FIELDS = {
-    "ekf2_timestamps": {
-        "timestamp": "uint64_t",
-        "airspeed_timestamp_rel": "int16_t",
-        "airspeed_validated_timestamp_rel": "int16_t",
-        "distance_sensor_timestamp_rel": "int16_t",
-        "optical_flow_timestamp_rel": "int16_t",
-        "vehicle_air_data_timestamp_rel": "int16_t",
-        "vehicle_magnetometer_timestamp_rel": "int16_t",
-        "visual_odometry_timestamp_rel": "int16_t",
-    },
-    "sensor_combined": {
-        "timestamp": "uint64_t",
-        "gyro_rad": "float[3]",
-        "gyro_integral_dt": "uint32_t",
-        "accelerometer_m_s2": "float[3]",
-        "accelerometer_integral_dt": "uint32_t",
-        "accelerometer_clipping": "uint8_t",
-        "accel_calibration_count": "uint8_t",
-        "gyro_calibration_count": "uint8_t",
-    },
-    "sensor_selection": {"timestamp": "uint64_t", "accel_device_id": "uint32_t", "gyro_device_id": "uint32_t"},
-    "airspeed": {
-        "timestamp": "uint64_t",
-        "timestamp_sample": "uint64_t",
-        "indicated_airspeed_m_s": "float",
-        "true_airspeed_m_s": "float",
-    },
-    "vehicle_air_data": {
-        "timestamp": "uint64_t",
-        "timestamp_sample": "uint64_t",
-        "baro_device_id": "uint32_t",
-        "baro_alt_meter": "float",
-        "rho": "float",
-        "calibration_count": "uint8_t",
-    },
-    "vehicle_magnetometer": {
-        "timestamp": "uint64_t",
-        "timestamp_sample": "uint64_t",
-        "device_id": "uint32_t",
-        "magnetometer_ga": "float[3]",
-        "calibration_count": "uint8_t",
-    },
-    "vehicle_gps_position": {
-        "timestamp": "uint64_t",
-        "latitude_deg": "double",
-        "longitude_deg": "double",
-        "altitude_msl_m": "double",
-        "s_variance_m_s": "float",
-        "fix_type": "uint8_t",
-        "eph": "float",
-        "epv": "float",
-        "hdop": "float",
-        "vdop": "float",
-        "spoofing_state": "uint8_t",
-        "vel_n_m_s": "float",
-        "vel_e_m_s": "float",
-        "vel_d_m_s": "float",
-        "vel_ned_valid": "bool",
-        "satellites_used": "uint8_t",
-        "heading": "float",
-        "heading_offset": "float",
-        "heading_accuracy": "float",
-    },
-    "vehicle_land_detected": {"timestamp": "uint64_t", "landed": "bool", "in_ground_effect": "bool", "at_rest": "bool"},
-    "vehicle_status": {
-        "timestamp": "uint64_t",
-        "arming_state": "uint8_t",
-        "vehicle_type": "uint8_t",
-        "is_vtol_tailsitter": "bool",
-    },
-    "vehicle_visual_odometry": {
-        "timestamp": "uint64_t",
-        "timestamp_sample": "uint64_t",
-        "pose_frame": "uint8_t",
-        "position": "float[3]",
-        "q": "float[4]",
-        "velocity_frame": "uint8_t",
-        "velocity": "float[3]",
-        "position_variance": "float[3]",
-        "orientation_variance": "float[3]",
-        "velocity_variance": "float[3]",
-        "reset_counter": "uint8_t",
-        "quality": "int8_t",
-    },
-    "distance_sensor": {
-        "timestamp": "uint64_t",
-        "min_distance": "float",
-        "max_distance": "float",
-        "current_distance": "float",
-        "signal_quality": "int8_t",
-        "orientation": "uint8_t",
-    },
-    "airspeed_validated": {
-        "timestamp": "uint64_t",
-        "calibrated_airspeed_m_s": "float",
-        "true_airspeed_m_s": "float",
-        "airspeed_source": "int8_t",
-    },
-    "vehicle_optical_flow": {
-        "timestamp": "uint64_t",
-        "timestamp_sample": "uint64_t",
-        "pixel_flow": "float[2]",
-        "delta_angle": "float[3]",
-        "distance_m": "float",
-        "integration_timespan_us": "uint32_t",
-        "quality": "uint8_t",
-        "max_flow_rate": "float",
-        "min_ground_distance": "float",
-        "max_ground_distance": "float",
-    },
-}
-
-LOADED_TOPICS = sorted(set(TOPIC_FIELDS) | {"vehicle_imu", "aux_global_position"})
+LOADED_TOPICS = sorted(TOPICS | {"vehicle_imu", "aux_global_position"})
 
 
 class InputMode(enum.Enum):
@@ -131,11 +17,12 @@ class InputMode(enum.Enum):
 
 
 class Dataset:
-    def __init__(self, data, field_types):
+    def __init__(self, data, field_types, preset):
         self.name = data.name
         self.field_types = field_types
-        release_fields = TOPIC_FIELDS.get(self.name, field_types)
-        self.sample_time_field = "timestamp_sample" if "timestamp_sample" in release_fields else "timestamp"
+        self.preset = preset
+        fields = preset.fields.get(self.name, {})
+        self.sample_time_field = "timestamp_sample" if "timestamp_sample" in fields else "timestamp"
         self.row_count = len(data.data["timestamp"])
         self._data = data.data
         self._columns = {}
@@ -169,7 +56,7 @@ class Dataset:
 
 
 class Log:
-    def __init__(self, path):
+    def __init__(self, path, release=""):
         try:
             ulog = ULog(path, LOADED_TOPICS)
         except OSError as e:
@@ -179,16 +66,20 @@ class Log:
         self.initial_parameters = ulog.initial_parameters
         self.release_word = ulog.msg_info_dict.get("ver_sw_release", 0)
         self.git_commit = str(ulog.msg_info_dict.get("ver_sw", ""))
+        self.notes = []
+        self.input_mode = self._input_mode(ulog.data_list)
+        self.preset = select_preset(
+            self.release_word, self.git_commit, release, self.input_mode == InputMode.SELECTED_SENSORS, self.notes
+        )
+        self.initial_parameters = translated_parameters(self.initial_parameters, self.preset.minor, self.notes)
         datasets = {}
         for data in ulog.data_list:
             field_types = {
                 name: f"{kind}[{size}]" if size > 0 else kind
                 for kind, size, name in ulog.message_formats[data.name].fields
             }
-            datasets[(data.name, data.multi_id)] = Dataset(data, field_types)
+            datasets[(data.name, data.multi_id)] = Dataset(data, field_types, self.preset)
         self.datasets = dict(sorted(datasets.items()))
-        self.input_mode = self._input_mode()
-        self.notes = []
         if ulog.dropouts:
             self.notes.append(f"The ULog contains {len(ulog.dropouts)} logging dropouts.")
         if ulog.file_corruption:
@@ -196,38 +87,14 @@ class Log:
         if any(name.startswith("EKF2_") for _, name, _ in ulog.changed_parameters):
             self.notes.append("EKF2 parameters changed during logging. The input file holds their initial values.")
 
-    def _input_mode(self):
+    def _input_mode(self, data_list):
         profile = int(self.initial_parameters.get("SDLOG_PROFILE", 0))
-        schedule = self.datasets.get(("ekf2_timestamps", 0))
-        if not (profile & SDLOG_PROFILE_ESTIMATOR_REPLAY and schedule is not None and schedule.timestamps):
+        active = {d.multi_id for d in data_list if d.name == "ekf2_timestamps" and np.any(d.data["timestamp"])}
+        if not (profile & SDLOG_PROFILE_ESTIMATOR_REPLAY) or 0 not in active:
             return InputMode.SELECTED_SENSORS
-        has_other_schedule = any(name == "ekf2_timestamps" and instance > 0 for name, instance in self.datasets)
-        if has_other_schedule:
+        if len(active) > 1:
             return InputMode.MULTIPLE_SCHEDULES
         return InputMode.RECORDED_SCHEDULE
 
     def has_recorded_schedule(self):
         return self.input_mode == InputMode.RECORDED_SCHEDULE
-
-    def identify_release(self, requested):
-        if requested:
-            if requested != RELEASE_TAG:
-                raise RuntimeError(f"The only supported release is {RELEASE_TAG}.")
-            return requested
-        word = self.release_word
-        matches_version = f"v{word >> 24}.{(word >> 16) & 0xFF}.{(word >> 8) & 0xFF}" == RELEASE_TAG
-        is_release_build = (word & 0xFF) == 0xFF
-        git = self.git_commit.lower()
-        if git == RELEASE_COMMIT:
-            if not word or (matches_version and (is_release_build or self.input_mode == InputMode.SELECTED_SENSORS)):
-                return RELEASE_TAG
-            raise RuntimeError(
-                "Release version and Git commit conflict. "
-                f"Specify --release {RELEASE_TAG} to read it as PX4 {RELEASE_TAG}."
-            )
-        if matches_version and is_release_build and "dirty" not in git:
-            return RELEASE_TAG
-        raise RuntimeError(
-            f"The ULog does not identify PX4 {RELEASE_TAG}. "
-            f"For a build based on {RELEASE_TAG}, specify --release {RELEASE_TAG}."
-        )

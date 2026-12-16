@@ -34,10 +34,13 @@ class ConversionParameters:
     ev_position_noise: float = field(default=0.1, metadata={"px4": "EKF2_EVP_NOISE"})
     ev_velocity_noise: float = field(default=0.1, metadata={"px4": "EKF2_EVV_NOISE"})
     ev_angle_noise: float = field(default=0.1, metadata={"px4": "EKF2_EVA_NOISE"})
+    airspeed_threshold: float = field(default=0.0, metadata={"px4": "EKF2_ARSP_THR"})
 
     @classmethod
-    def from_log(cls, parameters):
+    def from_log(cls, parameters, minor=17):
         logged = {f.name: parameters[f.metadata["px4"]] for f in fields(cls) if f.metadata["px4"] in parameters}
+        if minor <= 12:
+            logged["airspeed_scale"] = parameters.get("ASPD_SCALE", 1.0) if minor == 12 else 1.0
         return cls(**logged)
 
 
@@ -196,12 +199,19 @@ def gps(reading, parameters):
         logged_sample_us = int(reading.get("timestamp_sample"))
         if logged_sample_us > 0:
             sample_us = logged_sample_us
-    latitude, longitude = reading.get("latitude_deg"), reading.get("longitude_deg")
-    altitude = reading.get("altitude_msl_m")
+    minor = reading.dataset.preset.minor
+    if minor >= 15:
+        latitude, longitude = reading.get("latitude_deg"), reading.get("longitude_deg")
+        altitude = reading.get("altitude_msl_m")
+    else:
+        latitude, longitude = reading.get("lat") * 1e-7, reading.get("lon") * 1e-7
+        altitude = reading.get("alt") * 1e-3
     velocity = [reading.get("vel_n_m_s"), reading.get("vel_e_m_s"), reading.get("vel_d_m_s")]
     eph, epv, speed_accuracy = reading.get("eph"), reading.get("epv"), reading.get("s_variance_m_s")
     fix_type, satellites = reading.get("fix_type"), reading.get("satellites_used")
-    pdop = math.hypot(reading.get("hdop"), reading.get("vdop"))
+    pdop = 0.0
+    if minor >= 11 and reading.dataset.name != "ekf_gps_position":
+        pdop = math.hypot(reading.get("hdop"), reading.get("vdop"))
     values = [latitude, longitude, altitude, *velocity, eph, epv, speed_accuracy, fix_type, satellites, pdop]
     if not all_finite(values) or reading.get("vel_ned_valid") == 0:
         return None
@@ -232,7 +242,8 @@ def vehicle_status(reading, parameters):
     return StatusSample(
         reading.sample_us,
         reading.get("arming_state") == ARMING_STATE_ARMED,
-        reading.get("vehicle_type") == VEHICLE_TYPE_FIXED_WING,
+        (reading.get("vehicle_type") == VEHICLE_TYPE_FIXED_WING if reading.dataset.preset.minor >= 10
+         else reading.get("is_rotary_wing") == 0),
         reading.get("is_vtol_tailsitter") != 0,
     )
 
@@ -251,8 +262,29 @@ def vision_variance(logged, sigma, use_logged):
 
 
 def visual_odometry(reading, parameters):
-    position, velocity = reading.vector("position"), reading.vector("velocity")
-    pose_frame, velocity_frame = reading.get("pose_frame"), reading.get("velocity_frame")
+    minor = reading.dataset.preset.minor
+    if minor >= 14:
+        position, velocity = reading.vector("position"), reading.vector("velocity")
+        pose_frame, velocity_frame = reading.get("pose_frame"), reading.get("velocity_frame")
+        pos_var = reading.vector("position_variance")
+        vel_var = reading.vector("velocity_variance")
+        ori_var = reading.vector("orientation_variance")
+    else:
+        position = [reading.get(k) for k in "xyz"]
+        velocity = [reading.get("v" + k) for k in "xyz"]
+        pos_var = [reading.get(f"pose_covariance[{i}]") for i in (0, 6, 11)]
+        vel_var = [reading.get(f"velocity_covariance[{i}]") for i in (0, 6, 11)]
+        ori_var = [reading.get(f"pose_covariance[{i}]") for i in (15, 18, 20)]
+        local = reading.get("local_frame")
+        if minor >= 11:
+            pose_frame = {0: 1, 1: 2}.get(local, 0)
+            velocity_frame = {0: 1, 1: 2, 3: 3}.get(reading.get("velocity_frame"), 0)
+        else:
+            # The old ENU code applies only to linear vectors. q and covariance use NED.
+            if local == 1:
+                for vector in (position, velocity):
+                    vector[:] = [vector[1], vector[0], -vector[2]]
+            pose_frame = velocity_frame = 1 if local in (0, 1) else 0
     position_valid = all_finite(position) and pose_frame in POSE_FRAMES
     velocity_valid = all_finite(velocity) and velocity_frame in VELOCITY_FRAMES
     quaternion = unit_quaternion(reading.vector("q", 4))
@@ -265,9 +297,9 @@ def visual_odometry(reading, parameters):
         position if position_valid else [math.nan] * 3,
         velocity if velocity_valid else [math.nan] * 3,
         quaternion if quaternion is not None else [math.nan] * 4,
-        vision_variance(reading.vector("position_variance"), parameters.ev_position_noise, use_logged),
-        vision_variance(reading.vector("velocity_variance"), parameters.ev_velocity_noise, use_logged),
-        vision_variance(reading.vector("orientation_variance"), parameters.ev_angle_noise, use_logged),
+        vision_variance(pos_var, parameters.ev_position_noise, use_logged),
+        vision_variance(vel_var, parameters.ev_velocity_noise, use_logged),
+        vision_variance(ori_var, parameters.ev_angle_noise, use_logged),
         int(pose_frame - 1) if position_valid else 1,
         int(velocity_frame - 1) if velocity_valid else 1,
         int(reading.get("reset_counter")),
@@ -289,35 +321,47 @@ def airspeed(reading, parameters):
     true_airspeed, indicated_airspeed = reading.get("true_airspeed_m_s"), reading.get("indicated_airspeed_m_s")
     if not all_finite([true_airspeed, indicated_airspeed]) or indicated_airspeed <= 0:
         return None
-    return AirspeedSample(
-        reading.sample_us, true_airspeed * parameters.airspeed_scale, true_airspeed / indicated_airspeed, False
-    )
+    scaled = true_airspeed * parameters.airspeed_scale
+    if reading.dataset.preset.minor <= 12 and not (FLOAT_EPSILON < parameters.airspeed_threshold < scaled):
+        return None
+    return AirspeedSample(reading.sample_us, scaled, true_airspeed / indicated_airspeed, False)
 
 
 def airspeed_validated(reading, parameters):
     true_airspeed, calibrated_airspeed = reading.get("true_airspeed_m_s"), reading.get("calibrated_airspeed_m_s")
-    source = reading.get("airspeed_source")
-    if not math.isfinite(true_airspeed) or source <= 0:
+    minor = reading.dataset.preset.minor
+    source = reading.get("airspeed_source" if minor >= 17 else "selected_airspeed_index")
+    if not math.isfinite(true_airspeed) or (source <= 0 and minor != 13):
+        return None
+    if minor <= 15 and not (math.isfinite(calibrated_airspeed) and calibrated_airspeed > 0):
         return None
     if math.isfinite(calibrated_airspeed) and calibrated_airspeed > FLOAT_EPSILON:
         eas2tas = true_airspeed / calibrated_airspeed
     else:
         eas2tas = 1.0
-    return AirspeedSample(reading.sample_us, true_airspeed, eas2tas, source == AIRSPEED_SOURCE_SYNTHETIC)
+    return AirspeedSample(reading.sample_us, true_airspeed, eas2tas, minor >= 17 and source == AIRSPEED_SOURCE_SYNTHETIC)
 
 
 def optical_flow(reading, parameters):
-    dt_us = reading.get("integration_timespan_us")
+    if reading.dataset.preset.minor >= 14:
+        dt_us = reading.get("integration_timespan_us")
+        pixels, rotation = reading.vector("pixel_flow", 2), reading.vector("delta_angle")
+        distance = reading.get("distance_m", math.nan)
+    else:
+        dt_us = reading.get("integration_timespan")
+        pixels = [reading.get(f"pixel_flow_{axis}_integral") for axis in "xy"]
+        rotation = [reading.get(f"gyro_{axis}_rate_integral") for axis in "xyz"]
+        distance = math.nan
     quality = reading.get("quality")
     scale = -1e6 / dt_us if dt_us > 0 else 0
-    flow_rate = [x * scale for x in reading.vector("pixel_flow", 2)]
-    gyro_rate = [x * scale for x in reading.vector("delta_angle")]
+    flow_rate = [x * scale for x in pixels]
+    gyro_rate = [x * scale for x in rotation]
     if not all_finite(flow_rate) or not 0 <= dt_us < 1e6 or (dt_us == 0 and quality != 0):
         return None
     sample_us = reading.sample_us
     return FlowSample(
         sample_us - math.floor(dt_us / 2), flow_rate, gyro_rate, int(quality), reading.get("max_flow_rate"),
-        reading.get("min_ground_distance"), reading.get("max_ground_distance"), reading.get("distance_m", math.nan),
+        reading.get("min_ground_distance"), reading.get("max_ground_distance"), distance,
         max(sample_us, 0),
     )
 
@@ -326,6 +370,7 @@ CONVERTERS = {
     "vehicle_air_data": air_data,
     "vehicle_magnetometer": magnetometer,
     "vehicle_gps_position": gps,
+    "ekf_gps_position": gps,
     "vehicle_land_detected": land_detected,
     "vehicle_status": vehicle_status,
     "vehicle_visual_odometry": visual_odometry,
@@ -333,6 +378,7 @@ CONVERTERS = {
     "airspeed": airspeed,
     "airspeed_validated": airspeed_validated,
     "vehicle_optical_flow": optical_flow,
+    "optical_flow": optical_flow,
 }
 
 

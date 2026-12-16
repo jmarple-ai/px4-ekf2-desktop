@@ -5,7 +5,7 @@ import sys
 from recorded_schedule import plan_from_recorded_schedule
 from samples import ConversionParameters
 from selected_sensors import plan_from_selected_sensors, sensor_catalog
-from ulog import RELEASE_TAG, Log
+from ulog import Log
 from write_ekf2_input import write_input_file
 
 
@@ -18,11 +18,11 @@ def sensor_choice(text):
 
 def parse_arguments():
     parser = argparse.ArgumentParser(
-        prog="ulog2ekf2.py", description=f"Convert a PX4 {RELEASE_TAG} ULog into an EKF2 input file."
+        prog="ulog2ekf2.py", description="Convert a PX4 v1.9.0-v1.17.0 ULog into an EKF2 input file."
     )
     parser.add_argument("log", metavar="LOG.ulg")
     parser.add_argument("--output", metavar="FILE.ekf2", help="default: the log path with the extension .ekf2")
-    parser.add_argument("--release", default="", metavar=RELEASE_TAG, help="read a build based on this release")
+    parser.add_argument("--release", default="", metavar="TAG", help="read a build based on this release")
     parser.add_argument(
         "--sensor", action="append", default=[], type=sensor_choice, metavar="GROUP=TOPIC[INSTANCE]",
         help="choose a sensor; repeatable; TOPIC none omits an aiding sensor",
@@ -52,9 +52,11 @@ def print_sensors(log):
 
 
 def convert(arguments):
-    log = Log(arguments.log)
-    release = log.identify_release(arguments.release)
+    log = Log(arguments.log, arguments.release)
+    release = log.preset.tag
     if arguments.list_sensors:
+        for note in log.notes:
+            print(note, file=sys.stderr)
         print_sensors(log)
         return
     sensors = dict(arguments.sensor)
@@ -64,7 +66,7 @@ def convert(arguments):
         raise RuntimeError("This log uses its recorded EKF2 replay schedule. --sensor does not apply.")
     if ("aux_global_position", 0) in log.datasets and log.initial_parameters.get("EKF2_AGP_CTRL", 0) != 0:
         print("This log uses the auxiliary global position module, which ekf2-replay cannot process.", file=sys.stderr)
-    parameters = ConversionParameters.from_log(log.initial_parameters)
+    parameters = ConversionParameters.from_log(log.initial_parameters, log.preset.minor)
     if log.has_recorded_schedule():
         plan = plan_from_recorded_schedule(log, parameters)
     else:

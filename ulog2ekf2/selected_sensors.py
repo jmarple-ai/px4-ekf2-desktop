@@ -5,18 +5,18 @@ from typing import List, Optional
 import numpy as np
 
 from samples import ROTATION_DOWNWARD_FACING, Plan, read_aid, read_imu_frame, sort_aids
-from ulog import TOPIC_FIELDS, InputMode
+from ulog import InputMode
 
 VEHICLE_STATE_TOPICS = ["vehicle_status", "vehicle_land_detected"]
 
 SENSOR_GROUPS = [
     ("imu", "IMU", ["sensor_combined", "vehicle_imu"]),
-    ("gps", "GPS", ["vehicle_gps_position"]),
+    ("gps", "GPS", ["vehicle_gps_position", "ekf_gps_position"]),
     ("baro", "Barometer", ["vehicle_air_data"]),
     ("mag", "Magnetometer", ["vehicle_magnetometer"]),
     ("airspeed", "Airspeed", ["airspeed_validated", "airspeed"]),
     ("range", "Rangefinder", ["distance_sensor"]),
-    ("flow", "Optical flow", ["vehicle_optical_flow"]),
+    ("flow", "Optical flow", ["vehicle_optical_flow", "optical_flow"]),
     ("vision", "External vision", ["vehicle_visual_odometry"]),
 ]
 
@@ -74,8 +74,8 @@ def unavailable_reason(dataset):
         for field_name in ("delta_angle_dt", "delta_velocity_dt"):
             if dataset.field_types.get(field_name) not in ("uint16_t", "uint32_t"):
                 return f"Missing or incompatible {field_name}"
-    elif name in TOPIC_FIELDS:
-        required = TOPIC_FIELDS[name]
+    elif name in dataset.preset.fields:
+        required = dataset.preset.fields[name]
     else:
         return "Unavailable for this release"
     for field_name, field_type in sorted(required.items()):
@@ -110,6 +110,8 @@ def sensor_catalog(log):
     catalog = []
     for key, label, topics in SENSOR_GROUPS:
         group = SensorGroup(key, label)
+        if key == "gps" and log.preset.minor <= 11 and log.initial_parameters.get("EKF2_GPS_MASK", 0) > 0:
+            topics = ["ekf_gps_position", "vehicle_gps_position"]
         if key == "imu" and log.input_mode == InputMode.MULTIPLE_SCHEDULES:
             topics = ["vehicle_imu", "sensor_combined"]
         for topic in topics:
@@ -134,10 +136,17 @@ def chosen_datasets(log, requested):
         if group_key not in choices:
             raise RuntimeError(f"Unknown sensor choice: {group_key}")
         choices[group_key] = choice
+    if (log.preset.minor <= 11 and log.initial_parameters.get("EKF2_GPS_MASK", 0) > 0
+            and ("vehicle_gps_position", 1) in log.datasets and "gps" not in requested
+            and choices["gps"] != "ekf_gps_position[0]"):
+        raise RuntimeError("Missing blended ekf_gps_position. Choose one GPS with --sensor gps=TOPIC[INSTANCE].")
     chosen = {}
     for group in catalog:
         choice = choices[group.key]
         if not choice:
+            if group.key not in requested and group.options:
+                details = ", ".join(f"{o.topic_id}: {o.unavailable}" for o in group.options)
+                log.notes.append(f"No compatible {group.label} input for {log.preset.tag} ({details}).")
             continue
         if not any(option.topic_id == choice and not option.unavailable for option in group.options):
             raise RuntimeError(f"Unavailable {group.key} input: {choice}")

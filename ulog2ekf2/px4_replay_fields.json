@@ -1,0 +1,54 @@
+{
+  "1.9": {
+    "ekf2_timestamps": "uint64_t timestamp;int16_t airspeed_timestamp_rel;int16_t distance_sensor_timestamp_rel;int16_t gps_timestamp_rel;int16_t optical_flow_timestamp_rel;int16_t vehicle_air_data_timestamp_rel;int16_t vehicle_magnetometer_timestamp_rel;int16_t visual_odometry_timestamp_rel",
+    "sensor_combined": "uint64_t timestamp;float[3] gyro_rad;uint32_t gyro_integral_dt;float[3] accelerometer_m_s2;uint32_t accelerometer_integral_dt",
+    "sensor_selection": "uint64_t timestamp;uint32_t accel_device_id;uint32_t gyro_device_id",
+    "airspeed": "uint64_t timestamp;float indicated_airspeed_m_s;float true_airspeed_m_s",
+    "vehicle_air_data": "uint64_t timestamp;float baro_alt_meter;float rho",
+    "vehicle_magnetometer": "uint64_t timestamp;float[3] magnetometer_ga",
+    "vehicle_gps_position": "uint64_t timestamp;int32_t lat;int32_t lon;int32_t alt;float s_variance_m_s;uint8_t fix_type;float eph;float epv;float hdop;float vdop;float vel_n_m_s;float vel_e_m_s;float vel_d_m_s;bool vel_ned_valid;uint8_t satellites_used;float heading;float heading_offset",
+    "vehicle_land_detected": "uint64_t timestamp;bool landed;bool in_ground_effect",
+    "vehicle_status": "uint64_t timestamp;uint8_t arming_state;bool is_rotary_wing",
+    "vehicle_visual_odometry": "uint64_t timestamp;uint8_t local_frame;float x;float y;float z;float[4] q;float[21] pose_covariance;float vx;float vy;float vz;float[21] velocity_covariance",
+    "optical_flow": "uint64_t timestamp;float pixel_flow_x_integral;float pixel_flow_y_integral;float gyro_x_rate_integral;float gyro_y_rate_integral;float gyro_z_rate_integral;uint32_t integration_timespan;uint8_t quality;float max_flow_rate;float min_ground_distance;float max_ground_distance",
+    "distance_sensor": "uint64_t timestamp;float min_distance;float max_distance;float current_distance;int8_t signal_quality;uint8_t orientation",
+    "ekf_gps_position": "uint64_t timestamp;int32_t lat;int32_t lon;int32_t alt;float s_variance_m_s;uint8_t fix_type;float eph;float epv;float vel_n_m_s;float vel_e_m_s;float vel_d_m_s;bool vel_ned_valid;uint8_t satellites_used;float heading;float heading_offset"
+  },
+  "1.10": {
+    "vehicle_status": "uint64_t timestamp;uint8_t arming_state;uint8_t vehicle_type"
+  },
+  "1.11": {
+    "ekf2_timestamps": "uint64_t timestamp;int16_t airspeed_timestamp_rel;int16_t distance_sensor_timestamp_rel;int16_t optical_flow_timestamp_rel;int16_t vehicle_air_data_timestamp_rel;int16_t vehicle_magnetometer_timestamp_rel;int16_t visual_odometry_timestamp_rel",
+    "sensor_combined": "uint64_t timestamp;float[3] gyro_rad;uint32_t gyro_integral_dt;float[3] accelerometer_m_s2;uint32_t accelerometer_integral_dt;uint8_t accelerometer_clipping",
+    "vehicle_air_data": "uint64_t timestamp;uint64_t timestamp_sample;uint32_t baro_device_id;float baro_alt_meter;float rho",
+    "vehicle_status": "uint64_t timestamp;uint8_t arming_state;uint8_t vehicle_type;bool is_vtol_tailsitter",
+    "vehicle_visual_odometry": "uint64_t timestamp;uint64_t timestamp_sample;uint8_t local_frame;float x;float y;float z;float[4] q;float[21] pose_covariance;uint8_t velocity_frame;float vx;float vy;float vz;float[21] velocity_covariance"
+  },
+  "1.12": {
+    "vehicle_magnetometer": "uint64_t timestamp;uint64_t timestamp_sample;uint32_t device_id;float[3] magnetometer_ga;uint8_t calibration_count",
+    "ekf_gps_position": null
+  },
+  "1.13": {
+    "sensor_combined": "uint64_t timestamp;float[3] gyro_rad;uint32_t gyro_integral_dt;float[3] accelerometer_m_s2;uint32_t accelerometer_integral_dt;uint8_t accelerometer_clipping;uint8_t accel_calibration_count;uint8_t gyro_calibration_count",
+    "airspeed": "uint64_t timestamp;uint64_t timestamp_sample;float indicated_airspeed_m_s;float true_airspeed_m_s",
+    "airspeed_validated": "uint64_t timestamp;float calibrated_airspeed_m_s;float true_airspeed_m_s;int8_t selected_airspeed_index",
+    "vehicle_air_data": "uint64_t timestamp;uint64_t timestamp_sample;uint32_t baro_device_id;float baro_alt_meter;float rho;uint8_t calibration_count",
+    "vehicle_land_detected": "uint64_t timestamp;bool landed;bool in_ground_effect;bool at_rest",
+    "vehicle_visual_odometry": "uint64_t timestamp;uint64_t timestamp_sample;uint8_t local_frame;float x;float y;float z;float[4] q;float[21] pose_covariance;uint8_t velocity_frame;float vx;float vy;float vz;float[21] velocity_covariance;uint8_t reset_counter"
+  },
+  "1.14": {
+    "vehicle_gps_position": "uint64_t timestamp;int32_t lat;int32_t lon;int32_t alt;float s_variance_m_s;uint8_t fix_type;float eph;float epv;float hdop;float vdop;uint8_t spoofing_state;float vel_n_m_s;float vel_e_m_s;float vel_d_m_s;bool vel_ned_valid;uint8_t satellites_used;float heading;float heading_offset;float heading_accuracy",
+    "vehicle_visual_odometry": "uint64_t timestamp;uint64_t timestamp_sample;uint8_t pose_frame;float[3] position;float[4] q;uint8_t velocity_frame;float[3] velocity;float[3] position_variance;float[3] orientation_variance;float[3] velocity_variance;uint8_t reset_counter;int8_t quality",
+    "vehicle_optical_flow": "uint64_t timestamp;uint64_t timestamp_sample;float[2] pixel_flow;float[3] delta_angle;float distance_m;uint32_t integration_timespan_us;uint8_t quality;float max_flow_rate;float min_ground_distance;float max_ground_distance",
+    "optical_flow": null
+  },
+  "1.15": {
+    "vehicle_gps_position": "uint64_t timestamp;double latitude_deg;double longitude_deg;double altitude_msl_m;float s_variance_m_s;uint8_t fix_type;float eph;float epv;float hdop;float vdop;uint8_t spoofing_state;float vel_n_m_s;float vel_e_m_s;float vel_d_m_s;bool vel_ned_valid;uint8_t satellites_used;float heading;float heading_offset;float heading_accuracy"
+  },
+  "1.16": {
+    "ekf2_timestamps": "uint64_t timestamp;int16_t airspeed_timestamp_rel;int16_t airspeed_validated_timestamp_rel;int16_t distance_sensor_timestamp_rel;int16_t optical_flow_timestamp_rel;int16_t vehicle_air_data_timestamp_rel;int16_t vehicle_magnetometer_timestamp_rel;int16_t visual_odometry_timestamp_rel"
+  },
+  "1.17": {
+    "airspeed_validated": "uint64_t timestamp;float calibrated_airspeed_m_s;float true_airspeed_m_s;int8_t airspeed_source"
+  }
+}

@@ -25,12 +25,12 @@ The command prints `3800 IMU frames | 1900 aiding inputs`. `logs/sample.ekf2` wa
 |---|---|
 | [ekf2](ekf2/README.md) | PX4 v1.17.0 EKF2 sources, the parameter INI and a small C++ API (`ekf2_standalone::core`) |
 | [replay](replay/README.md) | `ekf2-replay`: runs the estimator over an EKF2 input file and writes the estimate |
-| [ulog2ekf2](ulog2ekf2/README.md) | `ulog2ekf2.py`: converts a PX4 v1.17.0 ULog into an EKF2 input file (Python, pyulog) |
+| [ulog2ekf2](ulog2ekf2/README.md) | `ulog2ekf2.py`: converts ULogs from supported PX4 releases into EKF2 input files (Python, pyulog) |
 | [logs](logs) | Synthetic sample log and its EKF2 input file |
 
 ## Replay your own log
 
-Convert a ULog recorded by PX4 v1.17.0, then replay the converted file. The converter needs Python 3.9 or later and [pyulog](https://github.com/PX4/pyulog).
+The converter automatically detects the PX4 firmware version from ULog metadata and supports [32 releases from v1.9.0 through v1.17.0](ulog2ekf2/px4_releases.json). Replay uses PX4 v1.17.0 EKF2 for all supported inputs. The converter needs Python 3.9 or later and [pyulog](https://github.com/PX4/pyulog).
 
 ```bat
 pip install -r ulog2ekf2\requirements.txt
