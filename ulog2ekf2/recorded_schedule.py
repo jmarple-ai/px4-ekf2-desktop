@@ -1,20 +1,38 @@
 import bisect
 
 from samples import ROTATION_DOWNWARD_FACING, Plan, read_aid, read_imu_frame, sort_aids
-from ulog import RELEASE_TAG, TOPIC_FIELDS
 
 RELATIVE_TIMESTAMP_INVALID = 32767
 RELATIVE_TIMESTAMP_UNIT_US = 100
-RELATIVE_TIMESTAMP_FIELDS = [
-    ("airspeed_timestamp_rel", "airspeed"),
-    ("airspeed_validated_timestamp_rel", "airspeed_validated"),
-    ("distance_sensor_timestamp_rel", "distance_sensor"),
-    ("optical_flow_timestamp_rel", "vehicle_optical_flow"),
-    ("vehicle_air_data_timestamp_rel", "vehicle_air_data"),
-    ("vehicle_magnetometer_timestamp_rel", "vehicle_magnetometer"),
-    ("visual_odometry_timestamp_rel", "vehicle_visual_odometry"),
-]
-LATEST_SAMPLE_TOPICS = ["vehicle_status", "vehicle_land_detected", "vehicle_gps_position"]
+
+
+def scheduled_topics(log, datasets):
+    minor = log.preset.minor
+    relative = {
+        "airspeed_timestamp_rel": "airspeed",
+        "distance_sensor_timestamp_rel": "distance_sensor",
+        "optical_flow_timestamp_rel": "optical_flow" if minor <= 13 else "vehicle_optical_flow",
+        "vehicle_air_data_timestamp_rel": "vehicle_air_data",
+        "vehicle_magnetometer_timestamp_rel": "vehicle_magnetometer",
+        "visual_odometry_timestamp_rel": "vehicle_visual_odometry",
+    }
+    latest = ["vehicle_status", "vehicle_land_detected"]
+    gps = "vehicle_gps_position"
+    if minor <= 11 and log.initial_parameters.get("EKF2_GPS_MASK", 0) > 0:
+        if ("ekf_gps_position", 0) in datasets:
+            gps = "ekf_gps_position"
+            log.notes.append("Using blended ekf_gps_position with PDOP set to zero.")
+        elif (gps, 1) in log.datasets:
+            raise RuntimeError("Blending is configured but the selected ekf_gps_position was not logged.")
+    if minor <= 10 and gps == "vehicle_gps_position":
+        relative["gps_timestamp_rel"] = gps
+    else:
+        latest.append(gps)
+    if minor >= 16:
+        relative["airspeed_validated_timestamp_rel"] = "airspeed_validated"
+    elif minor >= 13:
+        latest.append("airspeed_validated")
+    return relative, latest
 
 
 def recorded_datasets(log):
@@ -23,17 +41,17 @@ def recorded_datasets(log):
     return {
         (name, instance): dataset
         for (name, instance), dataset in log.datasets.items()
-        if name in TOPIC_FIELDS and (instance == 0 or name == "distance_sensor")
+        if name in log.preset.fields and (instance == 0 or name == "distance_sensor")
     }
 
 
-def check_recorded_formats(datasets):
+def check_recorded_formats(datasets, preset):
     for (name, _), dataset in datasets.items():
-        for field_name, field_type in sorted(TOPIC_FIELDS[name].items()):
+        for field_name, field_type in sorted(preset.fields[name].items()):
             found = dataset.field_types.get(field_name)
             if found != field_type:
                 raise RuntimeError(
-                    f"ULog FORMAT mismatch for {RELEASE_TAG} at {name}.{field_name}. "
+                    f"ULog FORMAT mismatch for {preset.tag} at {name}.{field_name}. "
                     f"Expected {field_type}, found {found or 'missing field'}."
                 )
 
@@ -50,7 +68,10 @@ def match_schedule_to_imu(plan, schedule, imu):
         plan.imu_frames.append(frame)
         schedule_rows.append(row)
     if len(plan.imu_frames) < 2:
-        raise RuntimeError("Too few EKF2 replay timestamps match valid IMU samples.")
+        raise RuntimeError(
+            "Too few EKF2 replay timestamps match valid IMU samples. "
+            "Check the estimator instance and the recorded IMU topic."
+        )
     skipped = len(schedule.timestamps) - len(plan.imu_frames)
     if skipped:
         plan.notes.append(f"Skipped {skipped} replay frames with no matching valid IMU sample.")
@@ -117,36 +138,40 @@ def add_topic_samples(plan, datasets, topic, offsets, parameters):
         plan.notes.append(f"{topic} · {referenced - found} missing referenced samples, {rejected} invalid samples")
 
 
-def add_referenced_samples(plan, datasets, schedule, schedule_rows, parameters):
-    for relative_field, topic in RELATIVE_TIMESTAMP_FIELDS:
+def add_referenced_samples(plan, datasets, schedule, schedule_rows, parameters, relative):
+    for relative_field, topic in relative.items():
         offsets = [int(schedule.value(row, relative_field)) for row in schedule_rows]
         add_topic_samples(plan, datasets, topic, offsets, parameters)
 
 
-def add_latest_samples(plan, datasets, parameters):
-    for name in LATEST_SAMPLE_TOPICS:
+def add_latest_samples(plan, datasets, parameters, latest, schedule, schedule_rows):
+    for name in latest:
         dataset = datasets.get((name, 0))
         if dataset is None or not dataset.timestamps:
             continue
         next_index = 0
-        for frame in plan.imu_frames:
+        for frame, row in zip(plan.imu_frames, schedule_rows):
             first = next_index
             while next_index < len(dataset.timestamps) and dataset.timestamps[next_index] <= frame.publish_us:
                 next_index += 1
+            # v1.13–1.15 have no separate validated marker. Do not feed both.
+            if name == "airspeed_validated" and schedule.value(row, "airspeed_timestamp_rel") != RELATIVE_TIMESTAMP_INVALID:
+                continue
             if next_index != first:
                 add_recorded_aid(plan, dataset, next_index - 1, frame, parameters)
 
 
 def plan_from_recorded_schedule(log, parameters):
     datasets = recorded_datasets(log)
-    check_recorded_formats(datasets)
+    check_recorded_formats(datasets, log.preset)
+    relative, latest = scheduled_topics(log, datasets)
     schedule, imu = datasets[("ekf2_timestamps", 0)], datasets[("sensor_combined", 0)]
     plan = Plan(source_frame_count=schedule.row_count)
     schedule_rows = match_schedule_to_imu(plan, schedule, imu)
     selection = datasets.get(("sensor_selection", 0))
     if selection is not None:
         mark_imu_selection_changes(plan.imu_frames, selection)
-    add_referenced_samples(plan, datasets, schedule, schedule_rows, parameters)
-    add_latest_samples(plan, datasets, parameters)
+    add_referenced_samples(plan, datasets, schedule, schedule_rows, parameters, relative)
+    add_latest_samples(plan, datasets, parameters, latest, schedule, schedule_rows)
     sort_aids(plan.aids)
     return plan
