@@ -1,10 +1,15 @@
 cmake_minimum_required(VERSION 3.18)
 
 add_executable(ekf2_replay
-  main.cpp run_ekf2.cpp)
+  main.cpp run_ekf2.cpp detailed.cpp topic_archive.cpp)
 set_target_properties(ekf2_replay PROPERTIES OUTPUT_NAME ekf2-replay)
 target_include_directories(ekf2_replay PRIVATE .)
-target_link_libraries(ekf2_replay PRIVATE ekf2_standalone::core)
+target_link_libraries(ekf2_replay PRIVATE ekf2_standalone::uorb)
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+  target_link_libraries(ekf2_replay PRIVATE ZLIB::ZLIB)
+  target_compile_definitions(ekf2_replay PRIVATE REPLAY_HAVE_ZLIB)
+endif()
 if(MSVC)
   target_compile_options(ekf2_replay PRIVATE /utf-8 /bigobj)
 endif()

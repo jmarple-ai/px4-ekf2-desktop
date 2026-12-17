@@ -56,3 +56,10 @@ if(MSVC)
 else()
   target_compile_options(ekf2_standalone_core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-aliasing;-fno-associative-math;-include;cinttypes>")
 endif()
+
+# Optional library. Linking the core alone does not build or run a publisher.
+include(uorb/adapter.cmake)
+px4_ekf2_add_uorb_adapter(px4_ekf2_uorb ekf2_standalone::core)
+add_library(PX4::ekf2_uorb ALIAS px4_ekf2_uorb)
+add_library(ekf2_standalone::uorb ALIAS px4_ekf2_uorb)
+target_sources(px4_ekf2_uorb PRIVATE uorb/replay_publications.cpp)

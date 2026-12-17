@@ -37,8 +37,11 @@ pip install -r ulog2ekf2\requirements.txt
 python ulog2ekf2\ulog2ekf2.py flight.ulg
 bin\ekf2-replay.exe flight.ekf2 --csv flight.csv
 bin\ekf2-replay.exe flight.ekf2 --use-log-params --config my.ini --csv flight.csv
+bin\ekf2-replay.exe flight.ekf2 --use-log-params --detailed topics.zip
 ```
 
+- **Simple output (default CSV format)** uses `--csv flight.csv` for one 17-column row per IMU frame. Without a file option the command still prints only the summary.
+- **Detailed output** uses `--detailed topics.zip` for separate position, attitude, status and diagnostic CSVs. Both options can run together. [Topic list and timing](replay/OUTPUTS.md#detailed-output)
 - `ulog2ekf2.py` writes `flight.ekf2` next to the log. If the log was recorded with the EKF2 replay profile (`SDLOG_PROFILE`) and one estimator, it uses the inputs the estimator received in flight. Otherwise it selects one IMU and one instance of each aiding sensor: `--list-sensors` shows the candidates and `--sensor "imu=vehicle_imu[1]"` changes a choice. [Converter options](ulog2ekf2/README.md)
 - `--use-log-params` applies the EKF2 parameters recorded in the log. `--config` applies a partial INI last. [INI template to copy](ekf2/ekf2-v1.17.0-template.ini)
 
@@ -82,7 +85,7 @@ This builds the library and `ekf2-replay`. Visual Studio places executables in a
 
 - The PX4 files in `ekf2/px4_ekf2` are unmodified copies from PX4 commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4` (v1.17.0). CMake checks them against [SHA256SUMS](ekf2/SHA256SUMS) at every configure.
 - The build compiles `estimator_interface.cpp` from a changed copy, in which the `EstimatorInterface` destructor also frees the system flag buffer, which would otherwise leak. [Build rules](ekf2/CMakeLists.txt)
-- PX4's parameter system, uORB message bus and module scheduling are not used. Parameters start from the compiled PX4 defaults, and measurements are passed directly to the `Ekf` object.
+- PX4's parameter system, uORB message bus and module scheduling are not used. Parameters start from the compiled PX4 defaults, and measurements are passed directly to the `Ekf` object. The optional [publication adapter](ekf2/README.md#optional-uorb-publications) delivers typed messages through synchronous callbacks.
 
 ## Coordinate frames and units
 
