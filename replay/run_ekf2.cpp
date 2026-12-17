@@ -1,4 +1,6 @@
 #include "run_ekf2.hpp"
+#include <px4_ekf2/replay_publications.hpp>
+#include <optional>
 #include <charconv>
 #include <cmath>
 #include <fstream>
@@ -177,7 +179,8 @@ uint64_t feed_imu(Ekf &filter, InputLine &line)
 }
 }
 
-Counts replay(const std::filesystem::path &input, const Options &options, const AfterUpdate &after_update)
+Counts replay(const std::filesystem::path &input, const Options &options, const AfterUpdate &after_update,
+              px4_ekf2::ReplaySink *sink)
 {
     std::ifstream file(input, std::ios::binary);
     if (!file) {
@@ -185,11 +188,15 @@ Counts replay(const std::filesystem::path &input, const Options &options, const 
     }
     ekf2_standalone::ParameterSet parameters;
     std::unique_ptr<Ekf> filter;
+    std::optional<px4_ekf2::ReplayPublisher> publications;
     uint64_t imu_us = 0;
     Counts counts;
     size_t line_number = 0;
     auto finish_frame = [&] {
         const bool updated = filter->update();
+        if (updated && publications) {
+            publications->PublishUpdate(imu_us);
+        }
         if (after_update) {
             after_update(*filter, imu_us, updated);
         }
@@ -225,8 +232,14 @@ Counts replay(const std::filesystem::path &input, const Options &options, const 
                 parameters.overlay_ini(options.user_ini);
             }
             filter = ekf2_standalone::make_filter(parameters);
+            if (sink) {
+                publications.emplace(*filter, *sink);
+            }
         }
         imu_us = feed_imu(*filter, line);
+        if (publications) {
+            publications->PublishAttitude(imu_us);
+        }
         ++counts.frames;
     }
     if (!filter) {

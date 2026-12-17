@@ -1,7 +1,9 @@
 #include "run_ekf2.hpp"
+#include "detailed.hpp"
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <cwctype>
 #include <stdexcept>
 #include <vector>
 
@@ -22,14 +24,17 @@ std::ofstream open_output(const fs::path &path)
 
 std::string usage()
 {
-    return "ekf2-replay INPUT.ekf2 [--use-log-params] [--config FILE.ini] [--csv FILE.csv]\n"
-           "Make INPUT.ekf2 from a PX4 v1.17.0 ULog with ulog2ekf2/ulog2ekf2.py.\n";
+    return "ekf2-replay INPUT.ekf2 [--use-log-params] [--config FILE.ini] [--csv FILE.csv] [--detailed FILE.zip]\n"
+           "  --csv FILE.csv       Simple output: one row per IMU frame (default CSV format).\n"
+           "  --detailed FILE.zip  Detailed output: one CSV per topic. Can be combined with --csv.\n"
+           "Without an output option, print only the replay summary.\n";
 }
 
 struct CommandLine {
     fs::path input;
     Options options;
     fs::path csv_path;
+    fs::path detailed_path;
 };
 
 CommandLine parse_command_line(const std::vector<std::string> &args)
@@ -41,12 +46,14 @@ CommandLine parse_command_line(const std::vector<std::string> &args)
             command.options.use_log_parameters = true;
             continue;
         }
-        if (i + 1 >= args.size()) {
+        if (i + 1 >= args.size() || args[i + 1].empty() || args[i + 1].rfind("--", 0) == 0) {
             throw std::runtime_error("Missing option value: " + option);
         }
         const auto &value = args[++i];
         if (option == "--csv") {
             command.csv_path = fs::path(value);
+        } else if (option == "--detailed") {
+            command.detailed_path = fs::path(value);
         } else if (option == "--config") {
             command.options.user_ini = fs::path(value);
         } else {
@@ -56,14 +63,39 @@ CommandLine parse_command_line(const std::vector<std::string> &args)
     return command;
 }
 
+fs::path normalized_path(const fs::path &path)
+{
+    const auto absolute = fs::absolute(path);
+    std::error_code ec;
+    const auto canonical = fs::weakly_canonical(absolute, ec);
+    auto normalized = (ec ? absolute.lexically_normal() : canonical).native();
+#ifdef _WIN32
+    for (auto &ch : normalized) {
+        ch = static_cast<wchar_t>(std::towlower(ch));
+    }
+#endif
+    return normalized;
+}
+
+bool same_path(const fs::path &a, const fs::path &b)
+{
+    if (a.empty() || b.empty()) {
+        return false;
+    }
+    if (fs::exists(a) && fs::exists(b)) {
+        return fs::equivalent(a, b);
+    }
+    return normalized_path(a) == normalized_path(b);
+}
+
 void check_output_path(const CommandLine &command)
 {
-    if (!fs::exists(command.csv_path)) {
-        return;
+    if (same_path(command.csv_path, command.detailed_path)) {
+        throw std::runtime_error("CSV and ZIP outputs must have different paths.");
     }
-    for (const auto &path : {command.input, command.options.user_ini}) {
-        if (fs::exists(path) && fs::equivalent(path, command.csv_path)) {
-            throw std::runtime_error("CSV output must have a different path from the input files.");
+    for (const auto &path : {command.csv_path, command.detailed_path}) {
+        if (same_path(path, command.input) || same_path(path, command.options.user_ini)) {
+            throw std::runtime_error("An output path must differ from the input files.");
         }
     }
 }
@@ -97,6 +129,10 @@ void write_frame_csv(const fs::path &path, const std::vector<ekf2_standalone::Es
 
 void write_frames(const CommandLine &command)
 {
+    std::unique_ptr<DetailedOutput> details;
+    if (!command.detailed_path.empty()) {
+        details = std::make_unique<DetailedOutput>(command.detailed_path);
+    }
     std::vector<ekf2_standalone::EstimateSnapshot> frames;
     AfterUpdate after_update;
     if (!command.csv_path.empty()) {
@@ -104,9 +140,12 @@ void write_frames(const CommandLine &command)
             frames.push_back(ekf2_standalone::read_estimate(filter, imu_us, updated));
         };
     }
-    const auto counts = replay(command.input, command.options, after_update);
+    const auto counts = replay(command.input, command.options, after_update, details.get());
     if (!command.csv_path.empty()) {
         write_frame_csv(command.csv_path, frames);
+    }
+    if (details) {
+        details->finish();
     }
     std::cout << counts.frames << " IMU frames | " << counts.aiding_inputs << " aiding inputs\n";
 }

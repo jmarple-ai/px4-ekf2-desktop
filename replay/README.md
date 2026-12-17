@@ -9,9 +9,13 @@ ekf2-replay flight.ekf2
 ekf2-replay flight.ekf2 --csv flight.csv
 ekf2-replay flight.ekf2 --use-log-params --csv flight.csv
 ekf2-replay flight.ekf2 --config my.ini --csv flight.csv
+ekf2-replay flight.ekf2 --use-log-params --detailed topics.zip
+ekf2-replay flight.ekf2 --use-log-params --csv flight.csv --detailed topics.zip
 ```
 
-`ekf2-replay` prints a summary and, with `--csv`, writes one row per IMU frame. Messages from the estimator go to stderr. Run without arguments for the full syntax.
+The default **simple** CSV contains 17 columns and one row per IMU frame. **Detailed** output writes one ZIP with separate [topic CSVs](OUTPUTS.md#detailed-output). Specify both options to get both outputs from a single run. Without either option the command prints the summary only. Estimator messages go to stderr.
+
+Run `python replay/test_detailed.py PATH_TO_EKF2_REPLAY` from the repository root to check both formats with the sample log.
 
 ## Input file
 

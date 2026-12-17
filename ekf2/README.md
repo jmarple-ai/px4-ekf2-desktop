@@ -60,3 +60,36 @@ target_link_libraries(my_app PRIVATE ekf2_standalone::core)
 Copy `ekf2` to `third_party/ekf2` in this example. The target propagates the EKF feature definitions, compiler options and include directories.
 
 CMake checks the 136 PX4 files against PX4 commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`. The other PX4 sources are compiled in place. `estimator_interface.cpp` is compiled from a changed copy in `<build>/ekf2/patched`, in which the destructor releases its system flag ring buffer. [Build rules](CMakeLists.txt) · [PX4 file manifest](SHA256SUMS) · [License](px4_ekf2/LICENSE)
+
+## Optional uORB publications
+
+Link `ekf2_standalone::uorb` (also available as `PX4::ekf2_uorb`) for synchronous callbacks. Linking only `ekf2_standalone::core` builds no publication code. The caller owns the filter, sink and publisher. Copy messages you need to keep after the callback returns.
+
+```cpp
+#include <ekf2_standalone.hpp>
+#include <px4_ekf2/uorb.hpp>
+
+struct Sink final : px4_ekf2::UorbSink {
+    void publish(const vehicle_local_position_s &position) override
+    {
+        // Consume position.x, position.y and position.z here.
+    }
+};
+
+void run(Ekf &filter, const std::vector<estimator::imuSample> &frames)
+{
+    Sink sink;
+    px4_ekf2::UorbPublisher publisher(filter, sink);
+    for (const auto &imu : frames) {
+        filter.setIMUData(imu);
+        publisher.PublishAttitude(imu.time_us);
+        // Submit the aiding data for this frame here.
+        if (filter.update()) {
+            publisher.PublishLocalPosition(imu.time_us);
+            publisher.PublishStatusFlags(imu.time_us);
+        }
+    }
+}
+```
+
+For all [replay topics](../replay/OUTPUTS.md#detailed-output), include `<px4_ekf2/replay_publications.hpp>`, derive the sink from `px4_ekf2::ReplaySink` and use `px4_ekf2::ReplayPublisher`. Call `PublishAttitude(t)` after IMU ingestion and `PublishUpdate(t)` once per successful update. The latter includes local position and status flags. Keep only one publisher per filter. Publication consumes the velocity derivative and angular rate accumulators and clears reported information events, following PX4's publication timing.
